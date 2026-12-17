@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zero Days: classroom cut</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font-family: Arial, Helvetica, sans-serif; overflow: hidden; }
+  #player { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+  #menu, #card { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #000; z-index: 10; text-align: center; }
+  #card { display: none; z-index: 20; }
+  h1 { font-size: 5vh; margin: 0 0 1vh; }
+  p.sub { font-size: 2.4vh; color: #bbb; margin: 0 0 4vh; }
+  .btn { font-size: 3.2vh; padding: 2vh 4vh; margin: 1vh; border: 2px solid #fff; background: #111; color: #fff; border-radius: 1vh; cursor: pointer; min-width: 40vw; }
+  .btn:hover { background: #333; }
+  .btn small { display: block; font-size: 2vh; color: #bbb; margin-top: .6vh; }
+  #card .big { font-size: 7vh; font-weight: bold; margin-bottom: 2vh; }
+  #card .what { font-size: 4vh; color: #ddd; max-width: 80vw; }
+  #card .when { font-size: 3vh; color: #999; margin-top: 3vh; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; gap: 1vw; align-items: center; padding: .6vh 1vw; background: rgba(0,0,0,.6); font-size: 1.8vh; opacity: 0; transition: opacity .3s; }
+  #bar:hover { opacity: 1; }
+  #bar button { font-size: 1.8vh; padding: .4vh 1vw; background: #222; color: #fff; border: 1px solid #777; border-radius: .5vh; cursor: pointer; }
+  #status { margin-left: auto; color: #ccc; }
+  #err { color: #f88; font-size: 2.4vh; margin-top: 3vh; max-width: 80vw; }
+</style>
+</head>
+<body>
+<div id="player"></div>
+
+<div id="menu">
+  <h1>Zero Days (2016): classroom cut</h1>
+  <p class="sub">The skips happen on their own. A card shows at each skip. Captions on. Press Space to pause or play.</p>
+  <button class="btn" onclick="startPlan('p1')">Part 1: The detectives<small>about 26 minutes (P1 and P8, day 1)</small></button>
+  <button class="btn" onclick="startPlan('p2')">Part 2: The weapon<small>about 35 minutes (P1 and P8, day 2)</small></button>
+  <button class="btn" onclick="startPlan('both')">Both parts<small>about 61 minutes (block classes)</small></button>
+  <div id="err"></div>
+  <div id="manual" style="margin-top:3vh;font-size:2vh;color:#bbb;line-height:1.7">
+    If the player shows an error, use these YouTube links (each opens at the start; stop by hand at the stop time):<br>
+    Part 1: <a style="color:#9cf" target="_blank" href="https://www.youtube.com/watch?v=SoRoMykmibE&t=0s">0:00</a> stop 21:55 ·
+    <a style="color:#9cf" target="_blank" href="https://www.youtube.com/watch?v=SoRoMykmibE&t=2322s">38:42</a> stop 43:07<br>
+    Part 2: <a style="color:#9cf" target="_blank" href="https://www.youtube.com/watch?v=SoRoMykmibE&t=3546s">59:06</a> stop 1:16:27 ·
+    <a style="color:#9cf" target="_blank" href="https://www.youtube.com/watch?v=SoRoMykmibE&t=4604s">1:16:44</a> stop 1:20:06 ·
+    <a style="color:#9cf" target="_blank" href="https://www.youtube.com/watch?v=SoRoMykmibE&t=5821s">1:37:01</a> to the end
+  </div>
+</div>
+
+<div id="card"><div class="big" id="cardBig"></div><div class="what" id="cardWhat"></div><div class="when" id="cardWhen"></div></div>
+
+<div id="bar">
+  <button onclick="togglePlay()">Play / Pause (Space)</button>
+  <button onclick="nextSeg()">Next part of the cut (N)</button>
+  <button onclick="backToMenu()">Menu (M)</button>
+  <span id="status"></span>
+</div>
+
+<script>
+// Film times in seconds. Each segment plays from start to end; a card shows between segments.
+// Every skipped stretch holds strong language or background the cut leaves out.
+const VIDEO = 'SoRoMykmibE';
+const P1 = [
+  {start: 0,    end: 1315, title: 'Part 1: The detectives', what: 'A strange worm turns up on computers in Iran.'},   // 0:00-21:55
+  {start: 2322, end: 2587, title: 'Skipping ahead to 38:42', what: 'The code matches the photos of Natanz.'}          // 38:42-43:07
+];
+const P2 = [
+  {start: 3546, end: 4587, title: 'Part 2: The weapon', what: 'Inside the NSA: the operation called "Olympic Games."'}, // 59:06-1:16:27
+  {start: 4604, end: 4806, title: 'Skipping ahead to 1:16:44', what: 'A louder version of the worm spreads around the world.'}, // 1:16:44-1:20:06
+  {start: 5821, end: 6690, title: 'Skipping ahead to 1:37:01', what: 'A world after Stuxnet: what are the rules now?'}  // 1:37:01-1:51:30
+];
+const PLANS = { p1: P1, p2: P2, both: P1.concat(P2) };
+const CARD_MS = 4000;
+
+var player, ready = false, plan = null, idx = 0, timer = null, inCard = false;
+
+function fmt(s) { s = Math.max(0, Math.floor(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h + ':' + String(m).padStart(2,'0') : m) + ':' + String(x).padStart(2,'0'); }
+
+const tag = document.createElement('script'); tag.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(tag);
+function onYouTubeIframeAPIReady() {
+  player = new YT.Player('player', {
+    width: '100%', height: '100%', videoId: VIDEO,
+    playerVars: { cc_load_policy: 1, cc_lang_pref: 'en', rel: 0, modestbranding: 1, playsinline: 1, origin: location.origin },
+    events: {
+      onReady: () => { ready = true; },
+      onError: (e) => { document.getElementById('err').textContent =
+        'YouTube error ' + e.data + '. Use the links below instead.'; backToMenu(); }
+    }
+  });
+}
+
+function startPlan(name) {
+  if (!ready) { document.getElementById('err').textContent = 'Still loading YouTube... try again in a few seconds.'; return; }
+  const el = document.documentElement; if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+  plan = PLANS[name]; idx = 0;
+  document.getElementById('menu').style.display = 'none';
+  showCard(plan[0], () => playSeg());
+}
+
+function showCard(seg, then) {
+  inCard = true; player.pauseVideo();
+  document.getElementById('cardBig').textContent = seg.title;
+  document.getElementById('cardWhat').textContent = seg.what;
+  document.getElementById('cardWhen').textContent = 'Film time ' + fmt(seg.start) + ' to ' + fmt(seg.end);
+  document.getElementById('card').style.display = 'flex';
+  setTimeout(() => { document.getElementById('card').style.display = 'none'; inCard = false; then(); }, CARD_MS);
+}
+
+function playSeg() {
+  const seg = plan[idx];
+  player.seekTo(seg.start, true); player.playVideo();
+  clearInterval(timer);
+  timer = setInterval(() => {
+    if (inCard) return;
+    const t = player.getCurrentTime ? player.getCurrentTime() : 0;
+    document.getElementById('status').textContent =
+      'Segment ' + (idx+1) + ' of ' + plan.length + ' · film ' + fmt(t) + ' · stops at ' + fmt(seg.end);
+    if (t >= seg.end) nextSeg();
+  }, 250);
+}
+
+function nextSeg() {
+  if (!plan) return;
+  clearInterval(timer); player.pauseVideo();
+  idx++;
+  if (idx >= plan.length) { endCard(); return; }
+  showCard(plan[idx], () => playSeg());
+}
+
+function endCard() {
+  inCard = true;
+  document.getElementById('cardBig').textContent = 'End of this part';
+  document.getElementById('cardWhat').textContent = 'Finish your worksheet.';
+  document.getElementById('cardWhen').textContent = 'Press M for the menu.';
+  document.getElementById('card').style.display = 'flex';
+}
+
+function togglePlay() { if (!player || inCard) return;
+  player.getPlayerState() === YT.PlayerState.PLAYING ? player.pauseVideo() : player.playVideo(); }
+
+function backToMenu() { clearInterval(timer); plan = null; inCard = false;
+  if (player && player.pauseVideo) player.pauseVideo();
+  document.getElementById('card').style.display = 'none';
+  document.getElementById('menu').style.display = 'flex'; }
+
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  else if (e.key === 'n' || e.key === 'N') nextSeg();
+  else if (e.key === 'm' || e.key === 'M') backToMenu();
+});
+</script>
+</body>
+</html>
